@@ -50,6 +50,11 @@ once; that:
 - installs `twitch-drops-<dir>-update.timer`, which runs
   `update-server.sh --auto` every 30 minutes.
 
+The service runs the WebUI with `--exit-on-backend-error`. If the miner stops
+unexpectedly, it shuts down and exits with an error so systemd can restart it
+after 30 seconds. systemd allows up to five starts in 15 minutes. The WebUI
+stays open if Twitch requires login or CAPTCHA.
+
 The server only ever pulls `origin/webui`, and the sync workflow only pushes
 tested merges there, so an untested upstream change never reaches it.
 

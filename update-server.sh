@@ -200,7 +200,7 @@ User=$(id -un)
 WorkingDirectory=$project_dir
 EnvironmentFile=-$env_file
 Environment=PYTHONUNBUFFERED=1
-ExecStart=$venv/bin/python main_webui.py
+ExecStart=$venv/bin/python main_webui.py --exit-on-backend-error
 Restart=on-failure
 RestartSec=30
 TimeoutStopSec=20

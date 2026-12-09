@@ -110,6 +110,11 @@ if __name__ == "__main__":
     parser.add_argument("--stdlog", action="store_true")
     parser.add_argument("--dump", action="store_true")
     parser.add_argument(
+        "--exit-on-backend-error",
+        action="store_true",
+        help="Exit on fatal backend errors so a service manager can restart the miner.",
+    )
+    parser.add_argument(
         "--debug-ws", dest="_debug_ws", action="store_true", help=argparse.SUPPRESS
     )
     parser.add_argument(
@@ -191,9 +196,11 @@ if __name__ == "__main__":
         if sys.platform == "linux":
             loop.add_signal_handler(signal.SIGINT, lambda *_: client.gui.close())
             loop.add_signal_handler(signal.SIGTERM, lambda *_: client.gui.close())
+        wait_for_user = not args.exit_on_backend_error
         try:
             await client.run()
         except CaptchaRequired:
+            wait_for_user = True
             exit_status = 1
             client.gui.notifications.error(
                 "Twitch requires a CAPTCHA. Open the WebUI and complete login."
@@ -205,7 +212,8 @@ if __name__ == "__main__":
             client.gui.notifications.error(
                 f"A fatal backend error occurred ({type(exc).__name__})."
             )
-            client.prevent_close()
+            if wait_for_user:
+                client.prevent_close()
             client.print("Fatal error encountered:\n")
             client.print(traceback.format_exc())
         finally:
@@ -218,12 +226,15 @@ if __name__ == "__main__":
         if not client.gui.close_requested:
             exit_status = 1
             client.gui.notifications.error("The mining backend stopped unexpectedly.")
-            client.gui.tray.change_icon("error")
-            client.print(_("status", "terminated"))
-            client.gui.status.update(_("gui", "status", "terminated"))
-            client.gui.grab_attention(sound=True)
+            if wait_for_user:
+                client.gui.tray.change_icon("error")
+                client.print(_("status", "terminated"))
+                client.gui.status.update(_("gui", "status", "terminated"))
+                client.gui.grab_attention(sound=True)
+                await client.gui.wait_until_closed()
+            else:
+                client.print("Backend stopped unexpectedly; exiting with status 1.")
 
-        await client.gui.wait_until_closed()
         client.save(force=True)
         client.gui.stop()
         client.gui.close_window()

@@ -16,10 +16,16 @@ from webui import apprise_notifier, auth, ssl
 from webui.farm_status import FarmStatusNotifier
 
 
-@pytest.mark.parametrize("failure", ["fatal", "captcha", "initialization", "shutdown", "normal"])
-def test_backend_failure_notifies_once_and_shutdown_flushes_it(monkeypatch, failure):
+@pytest.mark.parametrize("exit_on_backend_error", [False, True])
+@pytest.mark.parametrize(
+    "failure", ["fatal", "unexpected-return", "captcha", "initialization", "shutdown", "normal"]
+)
+def test_backend_failure_notifies_once_and_shutdown_flushes_it(
+    monkeypatch, failure, exit_on_backend_error
+):
     callbacks = {}
     delivered = []
+    wait_until_closed = AsyncMock()
     settings = SimpleNamespace(
         language="English", logging_level=logging.ERROR, log=False, stdlog=False,
         debug_ws=0, debug_gql=0, apprise_urls=["test://local"],
@@ -43,8 +49,8 @@ def test_backend_failure_notifies_once_and_shutdown_flushes_it(monkeypatch, fail
             self.gui = SimpleNamespace(
                 close_requested=False, notifications=FarmStatusNotifier(self),
                 tray=MagicMock(), status=MagicMock(), grab_attention=MagicMock(),
-                wait_until_closed=AsyncMock(), stop=MagicMock(),
-                close_window=MagicMock(), close=MagicMock(),
+                wait_until_closed=wait_until_closed, stop=MagicMock(),
+                close_window=app.shutdown, close=MagicMock(),
             )
             self.print = MagicMock()
             self.prevent_close = MagicMock()
@@ -93,12 +99,22 @@ def test_backend_failure_notifies_once_and_shutdown_flushes_it(monkeypatch, fail
     import utils
     monkeypatch.setattr(utils, "lock_file", lambda path: (True, SimpleNamespace(close=lambda: None)))
     entrypoint = Path(__file__).resolve().parents[1] / "main_webui.py"
-    monkeypatch.setattr(sys, "argv", [str(entrypoint)])
+    args = [str(entrypoint)]
+    if exit_on_backend_error:
+        args.append("--exit-on-backend-error")
+    monkeypatch.setattr(sys, "argv", args)
 
     with pytest.raises(SystemExit) as result:
         runpy.run_path(str(entrypoint), run_name="__main__")
 
     assert result.value.code == (0 if failure == "normal" else 1)
+    app.shutdown.assert_called_once_with()
+    if failure == "captcha" or (
+        not exit_on_backend_error and failure in {"fatal", "unexpected-return"}
+    ):
+        wait_until_closed.assert_awaited_once()
+    else:
+        wait_until_closed.assert_not_awaited()
     assert len(delivered) == (0 if failure == "normal" else 1)
     if delivered:
         title, body = delivered[0]
